@@ -642,3 +642,9 @@ input[type=checkbox] { accent-color:#165746; }
  .broadcast-actions { width:100%; }
  .broadcast-actions button { flex:1; padding:12px 8px; }
 }
+
+.enroll .ap-number { display:flex; align-items:center; border:1px solid var(--line); border-radius:10px; background:white; overflow:hidden; }
+.enroll .ap-number:focus-within { outline:3px solid #c8ebd8; border-color:#23624c; }
+.enroll .ap-number span { padding:0 12px; color:var(--green); font-weight:700; }
+.enroll .ap-number input { border:0; border-left:1px solid var(--line); border-radius:0; box-shadow:none; outline:none; font-variant-numeric:tabular-nums; }
+.enroll #ap-help { text-transform:none; font-weight:400; font-size:13px; }
