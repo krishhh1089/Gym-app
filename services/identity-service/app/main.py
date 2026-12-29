@@ -241,13 +241,38 @@ async def user(id: str, d=D):
 async def nonstudents(d=D):
     # Only send the small set of staff IDs, never the whole account directory.
     return list(await d.scalars(select(Entry.id).where(
-        text("kind='user'"), Entry.data["role"].astext.is_distinct_from("STUDENT")
+        text("kind='user'"),
+        Entry.data["role"].astext.is_distinct_from("STUDENT") | Entry.data.contains({"deleted": True})
     )))
 
 
 @app.get("/users")
 async def users(u=A, d=D):
-    return [public(e) for e in await rows(d, "user")]
+    return [public(e) for e in await rows(d, "user") if not e.data.get("deleted")]
+
+
+@app.delete("/users/{id}")
+async def delete_account(id: UUID, u=roles("SUPER_ADMIN"), d=D):
+    check(str(id) != str(u["id"]), "You cannot delete your own account")
+    await lock(d, "account-removal")
+    account = await get(d, "user", id)
+    await lock(d, account.key)
+    await d.refresh(account)
+    check(not account.data.get("deleted"), "Account already deleted", 404)
+    check(account.data["email"] != u["email"], "You cannot delete your own account")
+    if account.data["role"] == "SUPER_ADMIN":
+        check(any(e.id != account.id and e.data["active"] for e in
+                  await rows(d, "user", role="SUPER_ADMIN")),
+              "Keep at least one active Super Admin", 409)
+    path = "internal/account-check/" + str(id)
+    check(not await call("slot", path),
+          "Remove this trainer from their gyms and training slots in Facilities first.", 409)
+    check(not await call("allocation", path),
+          "Resolve this account's memberships and waitlist entries first.", 409)
+    account.change(active=False, deleted=True, trainer_access=False)
+    for session in await rows(d, "session", owner=account.id):
+        await d.delete(session)
+    return {"deleted": True}
 
 
 class Account(BaseModel):
@@ -261,6 +286,7 @@ async def provision(x: Account, d=D):
     email = email_of(x.email)
     await lock(d, email)
     e = await find(d, "user", email)
+    check(not e or not e.data.get("deleted"), "Restore this account in Accounts first", 409)
     check(not e or e.data["role"] == "STUDENT", "Role conflict", 409)
     return public(
         e or await add(d, "user", dict(email=email, role="STUDENT", active=True), email)
@@ -275,7 +301,7 @@ async def save(x: Account, u=roles("SUPER_ADMIN"), d=D):
     e = await find(d, "user", email)
     if not e:
         e = await add(d, "user", x.model_dump(), email)
-    e.change(email=email, role=x.role, active=x.active)
+    e.change(email=email, role=x.role, active=x.active, deleted=False)
     for s in await rows(d, "session", owner=e.id):
         await d.delete(s)
     return public(e)

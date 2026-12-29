@@ -571,9 +571,9 @@ function Form({
 }
 function Facts({ row }: { row: Row }) {
   const technical = (value:unknown) => /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(String(value));
-  const ids=Object.entries(row).filter(([,v])=>technical(v));
   function format(k:string,v:any) {
     if(typeof v==="boolean") return v?"Yes":"No";
+    if(Array.isArray(v) && v.length && v.every(technical)) return v.length + " linked";
     if(Array.isArray(v)) return v.length?(k==="days"?v.map(d=>days[d]):v).join(" · "):"None";
     if(typeof v==="object") return JSON.stringify(v);
     if(typeof v==="string" && /^\d{4}-\d\d-\d\dT/.test(v) && !isNaN(Date.parse(v)))
@@ -586,7 +586,7 @@ function Facts({ row }: { row: Row }) {
       {Object.entries(row)
         .filter(
           ([k, v]) =>
-            v !== null && !technical(v) &&
+            v !== null && (Array.isArray(v) || !technical(v)) &&
             !["seq", "comments", "rows", "photo", "policy"].includes(k),
         )
         .map(([k, v]) => (
@@ -596,9 +596,6 @@ function Facts({ row }: { row: Row }) {
           </div>
         ))}
     </dl>
-    {!!ids.length && <details className="refs"><summary>Reference IDs</summary>
-      <dl>{ids.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div>)}</dl>
-    </details>}
     </>
   );
 }
@@ -1139,12 +1136,10 @@ function Facilities() {
             <details><summary>Edit slot</summary>
               <FacilityEditor key={JSON.stringify(s)} gym={g} initial={s} trainers={trainers} done={()=>{}}/>
             </details>
-            <details className="refs"><summary>Slot ID for registration</summary>{s.id}</details>
             <button className="delete-facility" disabled={!!deleting} aria-label={"Delete slot "+s.start+" – "+s.end} onClick={()=>remove(g,items,s)}>
               <Trash2 size={16}/>{deleting==="/slots/"+s.id?"Deleting…":"Delete slot"}
             </button>
           </details>)}
-          <details className="refs"><summary>Gym ID</summary>{g.id}</details>
         </div>}
       </article>;
     })}
@@ -1220,6 +1215,40 @@ function RegistrationPage(){
       }catch(e){throw new Error(failure(e))}
     }}/>;
 }
+function AccountCard({account}: {account: Row}) {
+  const current = useStore(state => state.user);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const self = current?.id === account.id || current?.email === account.email;
+  async function remove() {
+    if (busy || self || !window.confirm(
+      "Delete " + account.email + " (" + account.role.replaceAll("_", " ") + ")?\n\n" +
+      "This signs them out and blocks login. Academic and attendance records are kept. " +
+      "To restore access, save the same email with Active checked."
+    )) return;
+    setError("");
+    setBusy(true);
+    try {
+      if (await send("/users/" + account.id, {}, "delete")) {
+        useStore.getState().show("Account deleted. History preserved.");
+      } else {
+        setError(useStore.getState().message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <>
+    <Facts row={account}/>
+    {self ? <small>Your account</small> : current?.role === "SUPER_ADMIN" &&
+      <button className="delete-facility" disabled={busy} onClick={remove}
+        aria-label={"Delete account " + account.email}>
+        <Trash2 size={16}/>{busy ? "Deleting…" : "Delete account"}
+      </button>}
+    {error && <p role="alert">{error}</p>}
+  </>;
+}
+
 function Panel({
   page,
   admin,
@@ -1407,7 +1436,8 @@ function Panel({
             "/users",
             "email:email role:STUDENT|TRAINER|ADMIN|SUPER_ADMIN active:checkbox",
           )}
-          {facts("/users")}
+          <p>To restore a deleted account, save the same email with the correct role and Active checked.</p>
+          <List path="/users">{account => <AccountCard account={account}/>}</List>
         </>
       );
     case "Policy":

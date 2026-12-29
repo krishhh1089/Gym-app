@@ -107,6 +107,12 @@ def opened(w):
     )
 
 
+@app.get("/internal/account-check/{id}", dependencies=[I])
+async def has_booking(id: UUID, d=D):
+    return any(m.data["status"] in (*live, "WAITLISTED")
+               for m in await rows(d, "member", owner=str(id)))
+
+
 @app.post("/internal/deletion-check", dependencies=[I])
 async def deletion_check(slots: list[UUID], d=D):
     ids = {str(i) for i in slots}
