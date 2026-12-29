@@ -11,8 +11,8 @@ from common.peers import services
 
 async def migrate():
     admin = await asyncpg.connect(
-        host="db",
-        user="postgres",
+        host=os.getenv("PGHOST", "db"), port=int(os.getenv("PGPORT", "5432")),
+        user=os.getenv("PGUSER", "postgres"),
         database="postgres",
         password=os.environ["POSTGRES_PASSWORD"],
         timeout=8,
@@ -21,6 +21,15 @@ async def migrate():
         await admin.execute("SELECT pg_advisory_lock(609537)")
         for service in services:
             owner = "gym_" + service
+            if os.getenv("GYMSLOT_BUNDLE") == "1":
+                owner_key = os.environ[service.upper() + "_PASSWORD"]
+                if not re.fullmatch("[a-f0-9]{64}", owner_key):
+                    raise ValueError("Invalid owner password for " + service)
+                if not await admin.fetchval("SELECT 1 FROM pg_roles WHERE rolname=$1", owner):
+                    await admin.execute(f"CREATE ROLE {owner} LOGIN PASSWORD '{owner_key}'")
+                if not await admin.fetchval("SELECT 1 FROM pg_database WHERE datname=$1", owner):
+                    await admin.execute(f"CREATE DATABASE {owner} OWNER {owner}")
+                await admin.execute(f"REVOKE ALL ON DATABASE {owner} FROM PUBLIC")
             role = "api_" + service
             password = os.environ[service.upper() + "_API_PASSWORD"]
             if not re.fullmatch("[a-f0-9]{64}", password):
@@ -45,7 +54,7 @@ async def migrate():
                 timeout=100,
             )
             conn = await asyncpg.connect(
-                host="db",
+                host=os.getenv("PGHOST", "db"), port=int(os.getenv("PGPORT", "5432")),
                 user=owner,
                 database=owner,
                 password=owner_password,
@@ -66,7 +75,7 @@ async def migrate():
             finally:
                 await conn.close()
             runtime = await asyncpg.connect(
-                host="db", user=role, database=owner, password=password, timeout=8
+                host=os.getenv("PGHOST", "db"), port=int(os.getenv("PGPORT", "5432")), user=role, database=owner, password=password, timeout=8
             )
             try:
                 if await runtime.fetchval(

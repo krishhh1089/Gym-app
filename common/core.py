@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.exc import IntegrityError
 from redis.asyncio import Redis
-from common.peers import authenticate as identify_peer, credential
+from common.peers import authenticate as identify_peer, credential, endpoint
 
 env = os.environ
 service = env["SERVICE"]
@@ -33,14 +33,14 @@ def check(condition, message="Forbidden", status=403):
 
 app = FastAPI()
 cache = Redis(
-    host="redis",
+    host=env.get("REDISHOST", "redis"), port=int(env.get("REDISPORT", "6379")),
     password=env.get("CACHE_PASSWORD"),
     decode_responses=True,
     socket_timeout=3,
 )
 client = httpx.AsyncClient(timeout=12, transport=httpx.AsyncHTTPTransport(retries=1))
 engine = create_async_engine(
-    f"postgresql+asyncpg://{env.get('DB_USER', 'api_' + service)}:{env['PASSWORD']}@db/gym_{service}",
+    f"postgresql+asyncpg://{env.get('DB_USER', 'api_' + service)}:{env['PASSWORD']}@{env.get('PGHOST','db')}:{env.get('PGPORT','5432')}/gym_{service}",
     pool_pre_ping=True,
     hide_parameters=True,
     pool_size=6,
@@ -151,7 +151,7 @@ async def call(name, path, body=None, token=None):
     )
     r = await client.request(
         "GET" if body is None else "POST",
-        f"http://{name}:8000/" + path,
+        endpoint(name) + "/" + path,
         headers=headers,
         json=body,
     )

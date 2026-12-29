@@ -1,8 +1,9 @@
 import time, json, httpx, os
 from pathlib import Path
+from common.peers import endpoint
 from redis import Redis
 
-cache = Redis(host="redis", password=os.environ["CACHE_PASSWORD"], socket_timeout=4)
+cache = Redis(host=os.getenv("REDISHOST", "redis"), port=int(os.getenv("REDISPORT", "6379")), password=os.environ["CACHE_PASSWORD"], socket_timeout=4)
 client = httpx.Client(
     headers={"x-service": "worker." + os.environ["PEER_TOKEN"]}, timeout=50
 )
@@ -26,7 +27,7 @@ while True:
             for attempt in range(3):
                 try:
                     client.post(
-                        f"http://{service}:8000/internal/{job}"
+                        f"{endpoint(service)}/internal/{job}"
                     ).raise_for_status()
                     break
                 except httpx.HTTPError as exc:

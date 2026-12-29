@@ -52,3 +52,9 @@ def authenticate(header, target, path):
     if not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), expected):
         return None
     return name
+
+
+def endpoint(name):
+    if os.getenv("GYMSLOT_BUNDLE") == "1":
+        return "http://127.0.0.1:" + str(9100 + services.index(name))
+    return f"http://{name}:8000"

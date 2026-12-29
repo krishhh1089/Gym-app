@@ -2,6 +2,7 @@ import os, re, time, json, uuid, httpx, asyncio
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from common.peers import endpoint
 from redis.asyncio import Redis
 
 app = FastAPI()
@@ -12,7 +13,7 @@ app.add_middleware(
     allow_headers=["content-type", "idempotency-key"],
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
 )
-cache = Redis(host="redis", password=os.environ["CACHE_PASSWORD"], socket_timeout=3)
+cache = Redis(host=os.getenv("REDISHOST", "redis"), port=int(os.getenv("REDISPORT", "6379")), password=os.environ["CACHE_PASSWORD"], socket_timeout=3)
 pool = httpx.AsyncClient(
     timeout=65, limits=httpx.Limits(max_connections=140, max_keepalive_connections=60)
 )
@@ -38,7 +39,7 @@ async def health():
 async def ready():
     async def probe(service):
         try:
-            r = await pool.send(httpx.Request("GET", f"http://{service}:8000/ready"))
+            r = await pool.send(httpx.Request("GET", f"{endpoint(service)}/ready"))
             return r.is_success
         except httpx.HTTPError:
             return False
@@ -98,7 +99,7 @@ async def forward(path: str, r: Request):
         # Explicit requests never merge cookies from other browser sessions.
         request = httpx.Request(
             r.method,
-            f"http://{target}:8000/{path}",
+            f"{endpoint(target)}/{path}",
             params=r.query_params,
             headers=headers,
             content=bytes(body),
