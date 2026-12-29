@@ -68,7 +68,7 @@ try:
             settings.update(JWT_SECRET=keys["JWT_SECRET"], GOOGLE_ID=env["GOOGLE_ID"],
                             GOOGLE_SECRET=env["GOOGLE_SECRET"], BOOTSTRAP_EMAIL=env.get("BOOTSTRAP_EMAIL", ""))
         if name == "notification":
-            settings.update({k:v for k,v in env.items() if k.startswith("SMTP_")})
+            settings.update({k:v for k,v in env.items() if k.startswith("SMTP_") or k == "BREVO_API_KEY"})
         if name == "student" and env.get("PHOTO_HOSTS"):
             settings["PHOTO_HOSTS"] = env["PHOTO_HOSTS"]
         launch("services/"+name+"-service", settings, 9100+index)

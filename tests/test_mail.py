@@ -11,6 +11,7 @@ import pytest
 
 @pytest.mark.parametrize("mode", ["tls", "starttls"])
 def test_delivery(mode, tmp_path, monkeypatch):
+    monkeypatch.delenv("BREVO_API_KEY", raising=False)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "localhost")])
     now = datetime.now(timezone.utc)
@@ -106,3 +107,30 @@ def test_delivery(mode, tmp_path, monkeypatch):
             and b"local verification" in received[0]
             and b"Message-ID: <qa@gymslot.srmap.edu.in>" in received[0]
         )
+
+
+@pytest.mark.parametrize("status", [201, 401, 429])
+def test_brevo(monkeypatch, status):
+    import httpx
+    for key, value in dict(SERVICE="notification", ORIGIN="http://localhost",
+                           PASSWORD="unused", BREVO_API_KEY="dummy",
+                           SMTP_FROM="sender@example.invalid").items():
+        monkeypatch.setenv(key, value)
+    mod = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                             "services/notification-service/app/main.py"))
+
+    def fake_post(url, headers, json, timeout):
+        assert url == "https://api.brevo.com/v3/smtp/email"
+        assert headers["api-key"] == "dummy"
+        assert json["sender"]["email"] == "sender@example.invalid"
+        assert json["to"] == [{"email": "sink@example.invalid"}]
+        assert json["textContent"] == "test"
+        return httpx.Response(status, request=httpx.Request("POST", url),
+                              json={"messageId": "accepted"})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    if status == 201:
+        mod["send"]("sink@example.invalid", "test", "qa")
+    else:
+        with pytest.raises(httpx.HTTPStatusError):
+            mod["send"]("sink@example.invalid", "test", "qa")

@@ -1,5 +1,6 @@
 from common.core import *
 import smtplib, ssl
+import httpx
 from email.message import EmailMessage
 
 
@@ -14,6 +15,7 @@ async def receive(x: dict, d=D):
                 read=False,
                 delivery="QUEUED" if x["owner"] else "IN_APP",
                 attempts=0,
+                **({"mail_provider": "brevo"} if brevo_enabled() and x["owner"] else {}),
             ),
             x["id"],
             x["owner"],
@@ -60,7 +62,27 @@ async def template(name: str, x: Message, u=A, d=D):
     return e.view()
 
 
+def brevo_enabled():
+    return bool(env.get("BREVO_API_KEY") and env.get("SMTP_FROM"))
+
+
 def send(email, body, id):
+    if env.get("BREVO_API_KEY"):
+        response = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": env["BREVO_API_KEY"]},
+            json={
+                "sender": {"name": "GymSlot", "email": env["SMTP_FROM"]},
+                "to": [{"email": email}],
+                "subject": "GymSlot • SRM University-AP",
+                "textContent": body,
+            },
+            timeout=8,
+        )
+        response.raise_for_status()
+        if not response.json().get("messageId"):
+            raise ValueError("Missing delivery acknowledgement")
+        return
     msg = EmailMessage()
     msg["From"] = env["SMTP_FROM"]
     msg["To"] = email
@@ -86,11 +108,18 @@ def send(email, body, id):
 
 @app.post("/internal/tick", dependencies=[I])
 async def tick(d=D):
-    if not env.get("SMTP_HOST"):
+    queue = select(Entry).where(text("kind='notice' and data->>'delivery'='QUEUED'"))
+    if env.get("BREVO_API_KEY"):
+        if not brevo_enabled():
+            return
+        # Only send notices queued after this provider was configured.
+        queue = queue.where(text("data->>'mail_provider'='brevo'"))
+    elif env.get("SMTP_HOST"):
+        queue = queue.where(text("data->>'mail_provider' IS NULL"))
+    else:
         return
     jobs = await d.scalars(
-        select(Entry)
-        .where(text("kind='notice' and data->>'delivery'='QUEUED'"))
+        queue
         .limit(5)
         .with_for_update(skip_locked=True)
     )
