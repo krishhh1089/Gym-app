@@ -15,3 +15,11 @@ def test_caller_scope(monkeypatch):
         "student." + token_hex(32), "identity", "/internal/provision"
     )
     assert not authenticate("worker." + token, "identity", "/internal/tick")
+
+
+def test_directory_scope(monkeypatch):
+    token = token_hex(32)
+    monkeypatch.setenv("VERIFY_STUDENT", sha256(token.encode()).hexdigest())
+    assert authenticate("student." + token, "identity", "/internal/nonstudents") == "student"
+    monkeypatch.setenv("VERIFY_REPORT", sha256(token.encode()).hexdigest())
+    assert not authenticate("report." + token, "identity", "/internal/nonstudents")

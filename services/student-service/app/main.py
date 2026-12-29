@@ -47,6 +47,12 @@ async def create(x: Profile, u=A, d=D):
     ).view()
 
 
+async def student_scope():
+    # Keep academic history intact. Re-evaluate roles before filtering or paging.
+    staff = await call("identity", "internal/nonstudents")
+    return (Entry.kind == text("'student'")) & Entry.owner_id.not_in(staff)
+
+
 @app.get("/students")
 async def search(
     q: str = "", department: str = "", offset: int = 0, limit: int = 50, u=A, d=D
@@ -54,7 +60,7 @@ async def search(
     check(0 < limit <= 500 and offset >= 0)
     return [
         e.view()
-        for e in await rows(d, "student")
+        for e in await d.scalars(select(Entry).where(await student_scope()).order_by(Entry.seq))
         if (not department or department == e.data["department"])
         and q.lower() in str(e.data).lower()
     ][offset : offset + limit]
@@ -73,8 +79,7 @@ async def directory(
     offset: int = 0, limit: int = 25, u=A, d=D,
 ):
     check(0 <= offset and 1 <= limit <= 100 and len(q) <= 160, "Invalid search", 422)
-    base = Entry.kind == text("'student'")
-    filters = [base]
+    filters = [await student_scope()]
     for key, value in (("department", department), ("programme", programme),
                        ("year", year), ("active", active)):
         if value is not None and value != "":
@@ -93,11 +98,12 @@ async def directory(
 
 @app.get("/students/filters")
 async def directory_filters(u=A, d=D):
+    scope = await student_scope()
     result = {}
     for key in ("department", "programme", "year"):
         column = Entry.data[key].astext
         result[key] = list(await d.scalars(select(column).where(
-            text("kind='student'"), column.is_not(None)).distinct().order_by(column)))
+            scope, column.is_not(None)).distinct().order_by(column)))
     return result
 
 
@@ -229,7 +235,7 @@ def parse_sheet(x):
 @app.post("/students/eligibility")
 async def eligibility(x: Batch, u=A, d=D):
     batch = parse_sheet(x)
-    profiles = await rows(d, "student")
+    profiles = (await d.scalars(select(Entry).where(await student_scope()))).all()
     result = set()
     for i, row in enumerate(batch, 2):
         values = {k: str(row[k]).strip().casefold() for k in ("registration","email")
