@@ -1,0 +1,256 @@
+name: gymslot
+x-peer-verifiers: &verifiers
+  VERIFY_IDENTITY: ${VERIFY_IDENTITY:?run python tools/secure_env.py}
+  VERIFY_STUDENT: ${VERIFY_STUDENT:?run python tools/secure_env.py}
+  VERIFY_SLOT: ${VERIFY_SLOT:?run python tools/secure_env.py}
+  VERIFY_ALLOCATION: ${VERIFY_ALLOCATION:?run python tools/secure_env.py}
+  VERIFY_ATTENDANCE: ${VERIFY_ATTENDANCE:?run python tools/secure_env.py}
+  VERIFY_NOTIFICATION: ${VERIFY_NOTIFICATION:?run python tools/secure_env.py}
+  VERIFY_COMPLAINT: ${VERIFY_COMPLAINT:?run python tools/secure_env.py}
+  VERIFY_REPORT: ${VERIFY_REPORT:?run python tools/secure_env.py}
+  VERIFY_WORKER: ${VERIFY_WORKER:?run python tools/secure_env.py}
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python configure.py}
+      IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?run python configure.py}
+      STUDENT_PASSWORD: ${STUDENT_PASSWORD:?run python configure.py}
+      SLOT_PASSWORD: ${SLOT_PASSWORD:?run python configure.py}
+      ALLOCATION_PASSWORD: ${ALLOCATION_PASSWORD:?run python configure.py}
+      ATTENDANCE_PASSWORD: ${ATTENDANCE_PASSWORD:?run python configure.py}
+      NOTIFICATION_PASSWORD: ${NOTIFICATION_PASSWORD:?run python configure.py}
+      COMPLAINT_PASSWORD: ${COMPLAINT_PASSWORD:?run python configure.py}
+      REPORT_PASSWORD: ${REPORT_PASSWORD:?run python configure.py}
+    volumes:
+      - pg:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 4s
+      retries: 30
+  redis:
+    image: redis:7
+    environment:
+      REDISCLI_AUTH: ${CACHE_PASSWORD:?run python tools/secure_env.py}
+    command: ["sh","-ec","umask 077; echo requirepass $$REDISCLI_AUTH > /tmp/redis.conf; exec redis-server /tmp/redis.conf"]
+    volumes: [cache:/data]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 4s
+      retries: 15
+  migrate:
+    build:
+      context: .
+      dockerfile: database/Dockerfile
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:?run python tools/secure_env.py}
+      IDENTITY_API_PASSWORD: ${IDENTITY_API_PASSWORD:?run python tools/secure_env.py}
+      STUDENT_PASSWORD: ${STUDENT_PASSWORD:?run python tools/secure_env.py}
+      STUDENT_API_PASSWORD: ${STUDENT_API_PASSWORD:?run python tools/secure_env.py}
+      SLOT_PASSWORD: ${SLOT_PASSWORD:?run python tools/secure_env.py}
+      SLOT_API_PASSWORD: ${SLOT_API_PASSWORD:?run python tools/secure_env.py}
+      ALLOCATION_PASSWORD: ${ALLOCATION_PASSWORD:?run python tools/secure_env.py}
+      ALLOCATION_API_PASSWORD: ${ALLOCATION_API_PASSWORD:?run python tools/secure_env.py}
+      ATTENDANCE_PASSWORD: ${ATTENDANCE_PASSWORD:?run python tools/secure_env.py}
+      ATTENDANCE_API_PASSWORD: ${ATTENDANCE_API_PASSWORD:?run python tools/secure_env.py}
+      NOTIFICATION_PASSWORD: ${NOTIFICATION_PASSWORD:?run python tools/secure_env.py}
+      NOTIFICATION_API_PASSWORD: ${NOTIFICATION_API_PASSWORD:?run python tools/secure_env.py}
+      COMPLAINT_PASSWORD: ${COMPLAINT_PASSWORD:?run python tools/secure_env.py}
+      COMPLAINT_API_PASSWORD: ${COMPLAINT_API_PASSWORD:?run python tools/secure_env.py}
+      REPORT_PASSWORD: ${REPORT_PASSWORD:?run python tools/secure_env.py}
+      REPORT_API_PASSWORD: ${REPORT_API_PASSWORD:?run python tools/secure_env.py}
+  identity:
+    build:
+      context: .
+      dockerfile: services/identity-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: identity
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_IDENTITY}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      JWT_SECRET: ${JWT_SECRET}
+      DOMAIN: ${DOMAIN}
+      BOOTSTRAP_EMAIL: ${BOOTSTRAP_EMAIL}
+      GOOGLE_ID: ${GOOGLE_ID}
+      GOOGLE_SECRET: ${GOOGLE_SECRET}
+      PASSWORD: ${IDENTITY_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8001:-8001}:8000"]
+  student:
+    build:
+      context: .
+      dockerfile: services/student-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: student
+      DOMAIN: ${DOMAIN}
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_STUDENT}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      PHOTO_HOSTS: ${PHOTO_HOSTS:-srmap.edu.in}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${STUDENT_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8002:-8002}:8000"]
+  slot:
+    build:
+      context: .
+      dockerfile: services/slot-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: slot
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_SLOT}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${SLOT_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8003:-8003}:8000"]
+  allocation:
+    build:
+      context: .
+      dockerfile: services/allocation-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: allocation
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_ALLOCATION}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${ALLOCATION_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8004:-8004}:8000"]
+  attendance:
+    build:
+      context: .
+      dockerfile: services/attendance-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: attendance
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_ATTENDANCE}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${ATTENDANCE_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8005:-8005}:8000"]
+  notification:
+    build:
+      context: .
+      dockerfile: services/notification-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: notification
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_NOTIFICATION}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      SMTP_MODE: ${SMTP_MODE:-starttls}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM: ${SMTP_FROM}
+      PASSWORD: ${NOTIFICATION_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8006:-8006}:8000"]
+  complaint:
+    build:
+      context: .
+      dockerfile: services/complaint-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: complaint
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_COMPLAINT}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${COMPLAINT_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8007:-8007}:8000"]
+  report:
+    build:
+      context: .
+      dockerfile: services/report-service/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: report
+      <<: *verifiers
+      PEER_TOKEN: ${PEER_REPORT}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+      PASSWORD: ${REPORT_API_PASSWORD}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8008:-8008}:8000"]
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/api-gateway/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: gateway
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+    depends_on:
+      identity: {condition: service_healthy}
+      student: {condition: service_healthy}
+      slot: {condition: service_healthy}
+      allocation: {condition: service_healthy}
+      attendance: {condition: service_healthy}
+      notification: {condition: service_healthy}
+      complaint: {condition: service_healthy}
+      report: {condition: service_healthy}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:${PORT_8000:-8000}:8000"]
+  worker:
+    build:
+      context: .
+      dockerfile: workers/background-worker/Dockerfile
+    restart: on-failure:5
+    environment:
+      SERVICE: worker
+      PEER_TOKEN: ${PEER_WORKER}
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
+      ORIGIN: ${ORIGIN}
+    depends_on:
+      gateway: {condition: service_healthy}
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+  frontend:
+    build: frontend
+    ports: ["127.0.0.1:${PORT_8080:-8080}:8080"]
+    depends_on: [gateway]
+volumes:
+  pg:
+  cache:
