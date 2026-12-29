@@ -113,3 +113,13 @@ def test_account_deletion(monkeypatch):
         assert account.data["active"] and not account.data["deleted"]
 
     asyncio.run(exercise())
+
+
+def test_signup_requires_ap_number():
+    details = service("student")["SignupDetails"]
+    fields = dict(name="Example", department="CSE", programme="B.Tech", year=1, semester=1)
+    assert details(registration="AP23110001234", **fields).registration == "AP23110001234"
+    for invalid in ("STUDENT", "23110001234", "AP", "AP1234567890", "AP123456789012",
+                    "AP1234567890A", "AP12345 78901", "XX23110001234"):
+        with pytest.raises(ValidationError):
+            details(registration=invalid, **fields)

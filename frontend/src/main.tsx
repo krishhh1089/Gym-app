@@ -487,6 +487,27 @@ function ProfileChoice({name, initial}: {name: string; initial: string}) {
   </div>;
 }
 
+function ApNumber() {
+  const [digits, setDigits] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  return <label>AP No.
+    <span className="ap-number">
+      <span aria-hidden="true">AP</span>
+      <input required name="registration" data-prefix="AP" inputMode="numeric" autoComplete="off"
+        aria-label="AP number" aria-describedby="ap-help" pattern="[0-9]{11}"
+        placeholder="23110001234" value={digits}
+        title="Enter exactly 11 digits after AP"
+        onChange={e => {
+          const next = e.target.value.trim().replace(/^AP/i, "");
+          const valid = /^[0-9]{0,11}$/.test(next);
+          setInvalid(!valid);
+          if (valid) setDigits(next);
+        }} />
+    </span>
+    <small id="ap-help" role="status">{invalid ? "Only 11 digits allowed." : "Enter 11 digits after AP."}</small>
+  </label>;
+}
+
 function Form({
   profile = false,
   fields,
@@ -510,7 +531,7 @@ function Form({
           e.currentTarget.elements,
         ) as HTMLInputElement[]) {
           if (!input.name) continue;
-          const v = input.value.trim(),
+          const v = (input.dataset.prefix ?? "") + input.value.trim(),
             k = input.name;
           if (input.type === "checkbox") values[k] = input.checked;
           else if (v)
@@ -536,6 +557,7 @@ function Form({
     >
       {fields.split(" ").map((f) => {
         const [name, type = "text"] = f.replace("?", "").split(":");
+        if (type === "apno") return <ApNumber key={name}/>;
         if (profile && profileChoices[name])
           return <ProfileChoice key={name} name={name} initial={String(initial[name] ?? "")} />;
         const props = {
@@ -1521,7 +1543,7 @@ function Enrollment({email}: {email: string}) {
     <small className="progress-step">Step 2 of 2 · Student registration</small>
     <h1>Complete your profile</h1>
     <p>Signed in as <strong>{email}</strong>. Enter your details as shown on your university record.</p>
-    <Form profile fields="name registration department programme year semester gender"
+    <Form profile fields="name registration:apno department programme year semester gender"
       label="Save and open dashboard" save={async values => {
         setError("");
         try {

@@ -19,6 +19,10 @@ class StudentDetails(BaseModel):
     gender: str = "unspecified"
 
 
+class SignupDetails(StudentDetails):
+    registration: str = Field(pattern=r"^AP[0-9]{11}$")
+
+
 class Profile(StudentDetails):
     model_config = ConfigDict(extra="ignore")
     email: str
@@ -108,7 +112,7 @@ async def directory_filters(u=A, d=D):
 
 
 @app.post("/students/me")
-async def register(x: StudentDetails, u=S, d=D):
+async def register(x: SignupDetails, u=S, d=D):
     await lock(d, u["id"])
     check(not await rows(d, "student", owner=u["id"]), "Profile already exists", 409)
     registration = x.registration.upper()
