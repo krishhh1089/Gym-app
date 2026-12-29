@@ -237,6 +237,14 @@ async def user(id: str, d=D):
     return public(await get(d, "user", id))
 
 
+@app.get("/internal/nonstudents", dependencies=[I])
+async def nonstudents(d=D):
+    # Only send the small set of staff IDs, never the whole account directory.
+    return list(await d.scalars(select(Entry.id).where(
+        text("kind='user'"), Entry.data["role"].astext.is_distinct_from("STUDENT")
+    )))
+
+
 @app.get("/users")
 async def users(u=A, d=D):
     return [public(e) for e in await rows(d, "user")]
