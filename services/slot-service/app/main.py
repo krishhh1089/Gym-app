@@ -157,6 +157,15 @@ async def detail(d, s):
     )
 
 
+@app.get("/internal/account-check/{id}", dependencies=[I])
+async def assigned_trainer(id: UUID, d=D):
+    for kind in ("gym", "slot"):
+        if any(not item.data.get("deleted") and str(id) in item.data.get("trainers", [])
+               for item in await rows(d, kind)):
+            return True
+    return False
+
+
 @app.get("/internal/slot/{id}", dependencies=[I])
 async def one(id: UUID, d=D):
     return await detail(d, await get(d, "slot", id))

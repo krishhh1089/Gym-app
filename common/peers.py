@@ -29,6 +29,8 @@ def allowed(caller, target, action):
             "notification",
             "complaint",
         },
+        ("slot", "account-check"): {"identity"},
+        ("allocation", "account-check"): {"identity"},
         ("identity", "nonstudents"): {"student"},
         ("identity", "provision"): {"student"},
         ("student", "profile"): {"allocation", "attendance"},

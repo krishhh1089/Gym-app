@@ -126,6 +126,9 @@ async def tick(d=D):
     for job in jobs:
         try:
             a = await call("identity", "internal/user/" + job.owner_id)
+            if not a["active"]:
+                job.change(delivery="SKIPPED")
+                continue
             tmpl = await find(d, "template", "email")
             body = (
                 tmpl.data["message"].replace("{message}", job.data["message"])

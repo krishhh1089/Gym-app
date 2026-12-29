@@ -66,3 +66,50 @@ def test_domain():
     for email in ["test@srmap.edu.in.example.org", "@srmap.edu.in", "x@y@srmap.edu.in"]:
         with pytest.raises(identity["HTTPException"]):
             identity["email_of"](email)
+
+
+import asyncio
+from types import SimpleNamespace
+
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+
+
+def test_account_deletion(monkeypatch):
+    identity = service("identity")
+    remove = identity["delete_account"]
+    me = dict(id=str(uuid4()), email="admin@example.invalid")
+    target = uuid4()
+    account = SimpleNamespace(id=str(target), key="user@example.invalid",
+        data=dict(email="user@example.invalid", active=True, role="TRAINER"))
+    account.change = account.data.update
+    db = AsyncMock()
+    session = object()
+    for name, value in dict(get=account, lock=None, rows=[session]).items():
+        monkeypatch.setitem(remove.__globals__, name, AsyncMock(return_value=value))
+
+    async def exercise():
+        with pytest.raises(identity["HTTPException"]):
+            await remove(me["id"], me, db)
+        for results in ([True], [False, True]):
+            monkeypatch.setitem(remove.__globals__, "call", AsyncMock(side_effect=results))
+            with pytest.raises(identity["HTTPException"]) as exc:
+                await remove(target, me, db)
+            assert exc.value.status_code == 409 and account.data["active"]
+        db.delete.assert_not_called()
+        monkeypatch.setitem(remove.__globals__, "call", AsyncMock(return_value=False))
+        await remove(target, me, db)
+        db.delete.assert_awaited_once_with(session)
+        assert account.data["deleted"] and not account.data["active"]
+        assert account.data["email"] == account.key
+        monkeypatch.setitem(identity["users"].__globals__, "rows", AsyncMock(return_value=[account]))
+        assert await identity["users"](d=db) == []
+        monkeypatch.setenv("DOMAIN", "example.invalid")
+        save = identity["save"]
+        monkeypatch.setitem(save.__globals__, "find", AsyncMock(return_value=account))
+        await save(identity["Account"](email=account.key, role="TRAINER"), me, db)
+        assert account.data["active"] and not account.data["deleted"]
+
+    asyncio.run(exercise())
